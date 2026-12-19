@@ -38,12 +38,28 @@ VIEWPORT = {"width": 1280, "height": 800}
 MAX_STEPS = int(os.environ.get("MAX_STEPS", "25"))
 # Debugging aid: every screenshot and the actions taken on it are written here.
 DUMP_DIR = os.environ.get("DUMP_DIR")
+
+
+def screen_mask_boxes(text: str) -> list[tuple[int, int, int, int]]:
+    """Parses SCREEN_MASK so a typo stops the gateway at startup, not at the first screenshot."""
+    boxes = []
+    for box in filter(str.strip, text.split(";")):
+        values = box.split(",")
+        if len(values) != 4 or not all(value.strip().isdigit() for value in values):
+            raise ValueError(f"SCREEN_MASK box {box!r} is not left,top,right,bottom")
+        else:
+            left, top, right, bottom = (int(value) for value in values)
+        if not (0 <= left < right <= 1000 and 0 <= top < bottom <= 1000):
+            raise ValueError(
+                f"SCREEN_MASK box {box!r} needs 0 <= left < right <= 1000 and 0 <= top < bottom <= 1000"
+            )
+        else:
+            boxes.append((left, top, right, bottom))
+    return boxes
+
+
 # Areas blacked out of every screenshot before a model, the client or DUMP_DIR gets it, in thousandths of the image as for clicks.
-SCREEN_MASK = [
-    tuple(int(value) for value in box.split(","))
-    for box in os.environ.get("SCREEN_MASK", "").split(";")
-    if box.strip()
-]
+SCREEN_MASK = screen_mask_boxes(os.environ.get("SCREEN_MASK", ""))
 DUMP_COUNTER = itertools.count(1)
 # One short line per action: decoding dominates a step (about 13 ms a token), so the format is as terse as possible.
 # Coordinates are on a 0-1000 grid so the prompt does not depend on the screenshot size.

@@ -86,3 +86,19 @@ class ScreenMaskTest(unittest.IsolatedAsyncioTestCase):
         ):
             await gateway.frame_loop()
         assert_masked(self, frames[0])
+
+    def test_bad_boxes_fail_at_startup(self) -> None:
+        """A box with three numbers or swapped corners passed startup and failed only once a screenshot was taken."""
+        self.assertEqual(
+            executor.screen_mask_boxes("0,0,1000,40; 750,0,1000,1000"),
+            [(0, 0, 1000, 40), (750, 0, 1000, 1000)],
+        )
+        for text in (
+            "0,0,1000",
+            "0,0,1000,40,5",
+            "a,0,1000,40",
+            "300,0,100,1000",
+            "0,0,1000,1200",
+        ):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                executor.screen_mask_boxes(text)
