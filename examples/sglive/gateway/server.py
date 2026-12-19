@@ -114,7 +114,6 @@ class Gateway:
         self.preroll: collections.deque[bytes] = collections.deque(maxlen=2)
         self.silence_s = 0.0
         self.speech_end: float | None = None
-        self.transcript_ready: float | None = None
         self.first_action_sample = "speech_end_to_first_fast_action_ms"
         # What was said and done so far, in words: the memory every new request starts from.
         self.memory = SessionMemory(
@@ -302,17 +301,6 @@ class Gateway:
         self.task_target = self.input_target, self.input_focus
         self.pending = None
         self.speech_end, self.last_action_t = since, None
-        # A typed request has no transcript, and the one left from an earlier utterance is older than it.
-        if (
-            since is not None
-            and self.transcript_ready is not None
-            and self.transcript_ready > since
-        ):
-            self.record(
-                "speech_end_to_transcript_ms", (self.transcript_ready - since) * 1000
-            )
-        else:
-            pass
         self.first_action_sample = (
             "speech_end_to_first_screen_action_ms"
             if vision
@@ -333,7 +321,14 @@ class Gateway:
         try:
             if isinstance(utterance, bytes):
                 text = await self.transcribe(utterance)
-                self.transcript_ready = time.perf_counter()
+                # A transcript the user talked over is discarded, so it is not a sample.
+                if self.pending is asyncio.current_task():
+                    self.record(
+                        "speech_end_to_transcript_ms",
+                        (time.perf_counter() - since) * 1000,
+                    )
+                else:
+                    pass
             else:
                 text = utterance
             if text and self.pending is asyncio.current_task():

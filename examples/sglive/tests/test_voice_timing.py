@@ -83,3 +83,23 @@ class VoiceTimingTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(summary["speech_end_to_transcript_ms"]["n"], 1)
                 other = next(name for name in routes if name != sample)
                 self.assertIsNone(summary[other])
+
+    async def test_spoken_stop_samples_the_transcript(self) -> None:
+        """An utterance that ended before a task started, such as a spoken stop, left no transcript sample."""
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json={"text": "stop"})
+
+        gateway = server.Gateway()
+        await gateway.http.aclose()
+        gateway.http = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+        self.addAsyncCleanup(gateway.http.aclose)
+        gateway.broadcast = AsyncMock()
+        await gateway.on_mic(LOUD)
+        for _ in range(2):
+            await gateway.on_mic(QUIET)
+        request = gateway.pending
+        for _ in range(3):
+            await gateway.on_mic(QUIET)
+        await request
+        self.assertEqual(gateway.summary()["speech_end_to_transcript_ms"]["n"], 1)
