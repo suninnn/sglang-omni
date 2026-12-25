@@ -523,11 +523,11 @@ def test_native_draft_keeps_question_id_captured_when_editing_started(
 @pytest.mark.parametrize(
     "chinese, expected_notice, expected_idle_status, expected_reply_status",
     [
-        (True, f"输入不能超过 {MAX_TEXT_CHARACTERS} 字", "等待指令", "等待回复"),
+        (True, f"输入不能超过 {MAX_TEXT_CHARACTERS} 字", "轻点开始输入", "等待回复"),
         (
             False,
             f"Max {MAX_TEXT_CHARACTERS:,} characters",
-            "Ready",
+            "Click to type",
             "Waiting for your reply",
         ),
     ],
@@ -638,7 +638,7 @@ def test_native_overlong_submit_cancels_compose_preserves_draft_and_shows_notice
             "步骤 1 · ✓ 点击 Notes",
             "等待确认",
             "已取消： 点击 Delete",
-            "等待指令",
+            "轻点开始输入",
         ),
         (
             False,
@@ -646,7 +646,7 @@ def test_native_overlong_submit_cancels_compose_preserves_draft_and_shows_notice
             "Step 1 · ✓ click Notes",
             "Waiting for your confirmation",
             "Cancelled: click Delete",
-            "Ready",
+            "Click to type",
         ),
     ],
 )
@@ -748,5 +748,28 @@ def test_limit_notice_survives_running_task_updates_until_expiry_or_preemption(
         )
         session.tick()
         assert str(status_button.attributedTitle().string()) == expected_idle_status
+
+    session.run(scenario)
+
+
+def test_the_capsule_invites_the_next_request_once_an_answer_was_there_long_enough(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = NativePanelSession(monkeypatch, (0, 0, 1440, 900), 2)
+    session.bar = Bar(chinese=True)
+
+    def scenario() -> None:
+        session.event({"type": "session_state", "connected": True})
+        title = next(
+            view.title
+            for view in session.content.subviews()[1].subviews()
+            if isinstance(view, bar_macos.StatusButton)
+        )
+        assert title() == "轻点开始输入"
+        session.event({"type": "done", "status": "completed", "answer": "有三个窗口"})
+        assert title() == "✓ 有三个窗口"
+        session.now += bar_macos.PROGRESS_SECONDS + 1
+        session.tick()
+        assert title() == "轻点开始输入"
 
     session.run(scenario)

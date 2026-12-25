@@ -17,7 +17,6 @@ from gateway.bar.state import (
     PHASE_COLORS,
     PILL_HEIGHT,
     PILL_WIDTH,
-    READY,
     TEXT,
     VOICE_COLOR,
     VOICE_TITLE,
@@ -28,6 +27,7 @@ from gateway.bar.state import (
     BarView,
     Phase,
     button_command,
+    capsule_status,
     wave_heights,
 )
 from PIL import Image, ImageDraw, ImageFont
@@ -62,24 +62,6 @@ def control_at(x: float, y: float, height: float) -> Control | None:
         return Control.BUTTON
     else:
         return Control.COMPOSE
-
-
-def controls_status(view: BarView) -> str:
-    """The status line, or what to do next while the agent waits for the user."""
-    if view.confirming:
-        return "等待确认" if view.chinese else "Waiting for your confirmation"
-    elif view.question_id is not None:
-        return "等待回复" if view.chinese else "Waiting for your reply"
-    elif view.phase is Phase.IDLE and view.mic_message and not view.mic_active:
-        return view.mic_message
-    elif (
-        view.phase is Phase.IDLE
-        and view.mic_active
-        and view.status == ("等待指令" if view.chinese else READY)
-    ):
-        return "正在监听" if view.chinese else "Listening"
-    else:
-        return view.status
 
 
 def draw_controls(
@@ -207,6 +189,7 @@ def draw_base(
     *,
     max_height: int | None = None,
     controls: bool = False,
+    is_recent: bool = True,
 ) -> Image.Image:
     """Everything but the wave, which moves. The picture is see-through around the card and the capsule."""
     unit = scale * OVERSAMPLING
@@ -368,7 +351,7 @@ def draw_base(
     pen.text(
         (STATUS_LEFT * scale, middle),
         fit(
-            drawable(controls_status(view) if controls else view.status),
+            drawable(capsule_status(view, is_recent) if controls else view.status),
             fonts.body,
             (status_right - STATUS_LEFT) * scale,
         ),

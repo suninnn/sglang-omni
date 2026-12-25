@@ -24,7 +24,6 @@ from gateway.bar.image import (
     BarFonts,
     Control,
     control_at,
-    controls_status,
     draw_base,
 )
 from gateway.bar.state import (
@@ -36,6 +35,7 @@ from gateway.bar.state import (
     BarView,
     Phase,
     button_command,
+    capsule_status,
 )
 from gateway.native_mic_windows import (
     BUFFER_COUNT,
@@ -431,19 +431,67 @@ def test_a_windows_microphone_that_does_not_open_is_not_ready() -> None:
 
 
 @pytest.mark.parametrize(
-    "changes, chinese, english",
+    "changes, is_recent, chinese, english",
     [
-        ({"mic_active": True}, "正在监听", "Listening"),
-        ({"question_id": 1}, "等待回复", "Waiting for your reply"),
-        ({"confirming": True}, "等待确认", "Waiting for your confirmation"),
+        ({}, True, "轻点开始输入", "Click to type"),
+        ({"mic_active": True}, True, "正在监听", "Listening"),
+        ({"question_id": 1}, True, "等待回复", "Waiting for your reply"),
+        ({"confirming": True}, True, "等待确认", "Waiting for your confirmation"),
+        ({"status": "✓ 3"}, True, "✓ 3", "✓ 3"),
+        ({"status": "✓ 3"}, False, "轻点开始输入", "Click to type"),
+        ({"status": "✓ 3", "mic_active": True}, False, "正在监听", "Listening"),
+        (
+            {"status": "■", "phase": Phase.STOPPED},
+            False,
+            "轻点开始输入",
+            "Click to type",
+        ),
+        # The user has to see these however long they take to look.
+        ({"status": "Step 2", "phase": Phase.WORKING}, False, "Step 2", "Step 2"),
+        ({"status": "No model", "phase": Phase.FAILED}, False, "No model", "No model"),
+        ({"mic_message": "No microphone"}, False, "No microphone", "No microphone"),
     ],
 )
-def test_the_windows_bar_follows_the_language(
-    changes: dict[str, bool | int], chinese: str, english: str
+def test_the_capsule_says_what_goes_on_or_how_to_begin(
+    changes: dict[str, bool | int | str | Phase],
+    is_recent: bool,
+    chinese: str,
+    english: str,
 ) -> None:
     view = replace(READY, **changes)
-    assert controls_status(view) == chinese
-    assert controls_status(replace(view, chinese=False, status="Ready")) == english
+    assert capsule_status(view, is_recent) == chinese
+    status = "Ready" if view.status == READY.status else view.status
+    english_view = replace(view, chinese=False, status=status)
+    assert capsule_status(english_view, is_recent) == english
+
+
+def test_the_windows_bar_draws_the_invitation_without_another_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("tkinter")
+    bar = FakeWindows(monkeypatch)
+    now = [100.0]
+    monkeypatch.setattr(bar.module.time, "monotonic", lambda: now[0])
+    drawn: list[bool] = []
+    draw = bar.module.draw_base
+    monkeypatch.setattr(
+        bar.module,
+        "draw_base",
+        lambda *arguments, **options: drawn.append(options["is_recent"])
+        or draw(*arguments, **options),
+    )
+
+    def script() -> None:
+        bar.show(replace(READY, status="✓ 3"))
+        now[0] += 5
+        # A microphone that turns on does not make the answer new again.
+        bar.show(replace(READY, status="✓ 3", mic_active=True))
+        now[0] += 4
+        for _ in range(3):
+            bar.polls.pop()()
+        assert drawn == [True, True, False]
+
+    bar.run(script)
 
 
 def test_a_windows_microphone_without_sound_never_says_that_it_is_ready() -> None:

@@ -18,9 +18,11 @@ from gateway.bar.pointer import POLL_SECONDS as POINTER_POLL_SECONDS
 from gateway.bar.pointer import AgentPointerOverlay
 from gateway.bar.state import (
     MAX_TEXT_CHARACTERS,
+    PROGRESS_SECONDS,
     READY,
     BarView,
     Phase,
+    capsule_status,
     panel_anchor,
     panel_origin,
     start_reading,
@@ -55,7 +57,6 @@ ACTION_SIZE = 28
 CLOSE_SIZE = 18
 CLOSE_OVERHANG = 7
 DRAG_THRESHOLD_POINTS = 4
-PROGRESS_SECONDS = 8.0
 LIMIT_NOTICE_SECONDS = 4.0
 Frame = tuple[tuple[float, float], tuple[float, float]]
 
@@ -614,6 +615,7 @@ def main() -> None:
     current_view = BarView(voice="", status=READY, phase=Phase.IDLE, connected=False)
 
     progress_until = 0.0
+    status_until = 0.0
     assistant_revision = 0
     editing_question_id: int | None = None
 
@@ -762,30 +764,7 @@ def main() -> None:
             return
         else:
             pass
-        if current_view.confirming:
-            task_status = "等待确认" if chinese else "Waiting for your confirmation"
-        elif current_view.question_id is not None:
-            task_status = "等待回复" if chinese else "Waiting for your reply"
-        else:
-            task_status = current_view.status
-        if current_view.phase is Phase.HEARING and not current_view.confirming:
-            task_status = "正在听取指令…" if chinese else "Listening to you…"
-        elif (
-            current_view.phase is Phase.IDLE
-            and current_view.mic_message
-            and not current_view.mic_active
-        ):
-            task_status = current_view.mic_message
-        else:
-            pass
-        if (
-            current_view.phase is Phase.IDLE
-            and current_view.mic_active
-            and task_status == ("等待指令" if chinese else READY)
-        ):
-            task_status = "正在监听" if chinese else "Listening"
-        else:
-            pass
+        task_status = capsule_status(current_view, now < status_until)
         style_button(status_button, task_status, PANEL_GLASS)
         usage = (
             "点击输入指令，拖动背景移动"
@@ -899,10 +878,15 @@ def main() -> None:
     def refresh(timer: AppKit.NSTimer) -> None:
         nonlocal panel_visible, hidden_for_pointer_lock, placed, tracked_screen
         nonlocal checked_at, current_view, progress_until, limit_notice_until
-        nonlocal assistant_revision
+        nonlocal assistant_revision, status_until
         now = time.monotonic()
         if has_controls and progress_until and now >= progress_until:
             progress_until = 0.0
+        else:
+            pass
+        status_expired = bool(has_controls and status_until and now >= status_until)
+        if status_expired:
+            status_until = 0.0
         else:
             pass
         limit_notice_expired = bool(
@@ -964,6 +948,10 @@ def main() -> None:
                 continue
 
             got_controls_view = True
+            if view.status != current_view.status or view.phase != current_view.phase:
+                status_until = now + PROGRESS_SECONDS
+            else:
+                pass
             current_view = view
             if view.assistant_revision != assistant_revision:
                 assistant_revision = view.assistant_revision
@@ -1025,7 +1013,7 @@ def main() -> None:
                 end_editing(False)
             else:
                 pass
-        elif limit_notice_expired:
+        elif limit_notice_expired or status_expired:
             refresh_status(now)
         else:
             pass

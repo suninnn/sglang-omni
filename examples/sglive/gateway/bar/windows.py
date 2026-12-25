@@ -26,6 +26,7 @@ from gateway.bar.state import (
     CARD_HEIGHT,
     GAP,
     GLASS,
+    PROGRESS_SECONDS,
     TEXT,
     WIDTH,
     BarView,
@@ -343,6 +344,7 @@ def main() -> None:
     phase = Phase.IDLE
     base: Image.Image | None = None
     current: BarView | None = None
+    status_until = 0.0
     is_shown = not has_controls
     pressed_at: tuple[int, int] | None = None
     drag_from: tuple[int, int] | None = None
@@ -443,8 +445,9 @@ def main() -> None:
         root.bind(moment, lambda event: hand_back())
 
     def refresh() -> None:
-        nonlocal phase, base, current, is_shown
+        nonlocal phase, base, current, is_shown, status_until
         hand_back()
+        now = time.monotonic()
         latest = None
         ack_ids = []
         while True:
@@ -461,6 +464,14 @@ def main() -> None:
             else:
                 pass
         if latest is not None and has_controls:
+            if (
+                current is None
+                or latest.status != current.status
+                or latest.phase != current.phase
+            ):
+                status_until = now + PROGRESS_SECONDS
+            else:
+                pass
             current = latest
             set_click_through(not latest.interactive)
             for ack_id in ack_ids:
@@ -475,6 +486,9 @@ def main() -> None:
                 field.close(submit=False)
             else:
                 pass
+        elif status_until and now >= status_until:
+            status_until = 0.0
+            latest = current
         else:
             pass
         if latest is not None:
@@ -484,6 +498,7 @@ def main() -> None:
                 fonts,
                 max_height=work_area.bottom - work_area.top - round(2 * MARGIN * scale),
                 controls=has_controls,
+                is_recent=now < status_until,
             )
         # An idle wave stands still, so the window is left alone until the view changes.
         if base is not None and (latest is not None or phase is not Phase.IDLE):

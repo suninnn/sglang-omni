@@ -20,6 +20,8 @@ MAX_TEXT_CHARACTERS = 10_000
 QUEUED_LINES = 256
 EXIT_SECONDS = 2.0
 POINTER_ACK_SECONDS = 1.5
+# How long an answer, or another outcome, stays before the bar invites the next request.
+PROGRESS_SECONDS = 8.0
 READY = "Ready"
 VOICE_TITLE = "LIVE VOICE"
 # The look both windows draw, in points: a card for the voice above a capsule for the agent.
@@ -596,6 +598,27 @@ def start_reading() -> queue.Queue[BarView | None]:
         target=read_views, args=(sys.stdin.buffer, views), daemon=True
     ).start()
     return views
+
+
+def capsule_status(view: BarView, is_recent: bool) -> str:
+    """The line of a bar with controls: what goes on, or how to begin once the last outcome has been there long enough."""
+    chinese = view.chinese
+    if view.confirming:
+        return "等待确认" if chinese else "Waiting for your confirmation"
+    elif view.question_id is not None:
+        return "等待回复" if chinese else "Waiting for your reply"
+    elif view.phase is Phase.HEARING:
+        return "正在听取指令…" if chinese else "Listening to you…"
+    elif view.phase is Phase.IDLE and view.mic_message and not view.mic_active:
+        return view.mic_message
+    elif view.phase not in (Phase.IDLE, Phase.STOPPED) or (
+        is_recent and view.status != ("等待指令" if chinese else READY)
+    ):
+        return view.status
+    elif view.mic_active:
+        return "正在监听" if chinese else "Listening"
+    else:
+        return "轻点开始输入" if chinese else "Click to type"
 
 
 def button_command(view: BarView) -> str | None:
